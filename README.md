@@ -26,14 +26,16 @@ assert_eq!(provider.dims(), 1024);
 
 ## Using it
 
-The crate is not on crates.io yet. Take it by git revision:
+```bash
+cargo add kumbukumbu-embeddings
+```
+
+It needs Rust 1.90 or newer. For a revision that is not released, take it from
+the repository:
 
 ```toml
 kumbukumbu-embeddings = { git = "https://github.com/kionowo/kumbukumbu-embeddings", rev = "<commit>", version = "0.1.0" }
 ```
-
-Once it is published, the same line without `git` and `rev` resolves it from
-crates.io.
 
 ## Choosing a backend
 
