@@ -1,0 +1,17 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directory: /rust
+    schedule:
+      interval: weekly
+    open-pull-requests-limit: 5
+    ignore:
+      # Held: rc.13 refuses libonnxruntime 1.25 at load, rc.14 and later do
+      # not compile here; the range in rust/Cargo.toml stops at rc.12.
+      - dependency-name: ort
+      - dependency-name: ort-sys
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly

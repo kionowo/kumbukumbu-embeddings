@@ -1,0 +1,9 @@
+/rust/target/
+target/
+**/*.rs.bk
+Cargo.lock
+
+# Local editor and tooling state.
+/graft/
+/.ignore
+/.mcp.json

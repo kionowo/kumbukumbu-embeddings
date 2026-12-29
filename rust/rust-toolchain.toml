@@ -1,0 +1,17 @@
+# The toolchain this crate is built and checked with, and the only place the
+# version is named: rustup reads this file over whatever a setup action made
+# the default, so the CI workflow deliberately passes no toolchain of its own.
+#
+# A version, not `stable`, because the gate runs clippy with `-D warnings`:
+# every Rust release adds lints, so a floating channel hands the colour of the
+# build to somebody else's release schedule. That is not a worry, it happened
+# to both consumers of this crate — a newer clippy began objecting to the
+# `#[must_use]` that `async_trait`'s macro expands to, fifty-five times in one
+# of them, on code nobody had touched.
+#
+# Raise it deliberately: bump the version, run
+# `cargo clippy --all-targets --all-features -- -D warnings`, fix what the new
+# release found, and commit the two together.
+[toolchain]
+channel = "1.99"
+components = ["clippy", "rustfmt"]

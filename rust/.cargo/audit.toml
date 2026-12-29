@@ -1,0 +1,11 @@
+# cargo audit runs with --deny warnings in CI: a new unmaintained, yanked or
+# unsound crate fails the build instead of scrolling past. What is accepted is
+# listed here, each with its reason and the condition that ends it.
+[advisories]
+ignore = [
+    # fxhash: unmaintained, no known vulnerability. tokenizers 1.0.1 reaches it
+    # through ptr_hash (tk-encode), with no feature that avoids it while still
+    # loading tokenizer.json. Lift this when a tokenizers release drops it;
+    # Dependabot proposes tokenizers updates.
+    "RUSTSEC-2025-0057",
+]

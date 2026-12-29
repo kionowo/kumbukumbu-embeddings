@@ -1,0 +1,149 @@
+name: CI
+
+# This crate had seventeen tests and no workflow of any kind, so not one of
+# them had ever run. Its formatting had drifted far enough to fail a
+# NEIGHBOUR's build, and that is how anyone found out — `cargo fmt --all` in
+# kumbukumbu-rag reaches path dependencies, so that repository was reporting
+# this one's formatting as its own failure.
+#
+# Two products build against this crate, so a defect here is a defect there.
+#
+# `push` as well as a manual run: the whole run is a couple of minutes,
+# commits here are rare, and a gate nothing triggers is the state this file
+# exists to end.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+  RUST_BACKTRACE: 1
+
+defaults:
+  run:
+    working-directory: rust
+
+jobs:
+  check:
+    name: Format and lints
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      # No `toolchain:` input: `rust/rust-toolchain.toml` names the version,
+      # and rustup reads that file over whatever this action makes the default.
+      # One place, so the two cannot disagree.
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          components: clippy, rustfmt
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+
+      - name: Formatting
+        run: cargo fmt --all -- --check
+
+      - name: Clippy
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+  test:
+    # Every platform a consumer builds on: Linux, macOS on Apple Silicon and
+    # on Intel, Windows.
+    name: Tests (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+
+      # The ONNX tests that need a model file and a loaded ONNX Runtime are
+      # `#[ignore]`d, and skip themselves besides when either is missing
+      # (`has_ort_runtime`). Deliberate: `ort` with `load-dynamic` DEADLOCKS
+      # against a libonnxruntime older than 1.25 instead of returning an
+      # error, so a runner that half had one would hang this job rather than
+      # fail it. Everything else — mean-pooling, L2 normalisation, the model
+      # fingerprint, the remote client against a local socket, the cache and
+      # retry wrappers, the selection — runs here.
+      - name: Tests
+        run: cargo test --all-features
+
+      # Includes the README, whose examples are compiled as doctests.
+      - name: Doc tests
+        run: cargo test --doc
+
+  msrv:
+    # `rust-version` in Cargo.toml is a promise to consumers. Checked against
+    # a fresh resolve, which is what a consumer gets: no Cargo.lock is
+    # committed.
+    name: Minimum supported Rust (1.90)
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+        with:
+          toolchain: "1.90"
+
+      - run: cargo +1.90 check --all-targets --all-features
+
+  docs-and-package:
+    name: Documentation and package
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+
+      - name: Documentation without warnings
+        env:
+          RUSTDOCFLAGS: -D warnings
+        run: cargo doc --no-deps
+
+      # What crates.io would receive — README, LICENSE and NOTICE inside the
+      # crate — and that it builds on its own, outside this workspace.
+      - name: Package
+        run: |
+          cargo package --list -p kumbukumbu-embeddings | tee files.txt
+          for f in README.md LICENSE NOTICE; do grep -qx "$f" files.txt || { echo "::error::$f is not in the package"; exit 1; }; done
+          cargo publish --dry-run -p kumbukumbu-embeddings
+
+  audit:
+    # Its own job rather than a step after the lints, because a job stops at
+    # its first failing step: a formatting slip would otherwise hide an
+    # advisory, and an advisory is the finding that does not wait for us to
+    # change anything.
+    name: Security advisories
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+
+      - uses: taiki-e/install-action@fa9a24974447b01f323a039fb99616ba813a2037 # v2.91.10
+        with:
+          tool: cargo-audit
+
+      # No Cargo.lock is committed — a library is resolved by whoever consumes
+      # it — so this audits the versions a consumer resolving today would get,
+      # which is the question that matters for a published crate.
+      # --deny warnings: unmaintained, yanked and unsound crates fail too.
+      # What is accepted is in rust/.cargo/audit.toml, with its reason.
+      - run: cargo audit --deny warnings

@@ -1,0 +1,30 @@
+[package]
+name = "kumbukumbu-embeddings"
+version = "0.1.0"
+description = "Embedding providers behind one trait: local ONNX models, OpenAI-compatible services and Google Gemini, with caching, retry and rate limiting"
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+rust-version.workspace = true
+readme = "README.md"
+keywords = ["embeddings", "onnx", "openai", "rag", "vector"]
+categories = ["science", "text-processing", "api-bindings"]
+
+[dependencies]
+async-trait = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+thiserror = { workspace = true }
+reqwest = { workspace = true }
+ort = { workspace = true }
+tracing = { workspace = true }
+tokio = { workspace = true }
+moka = { workspace = true }
+governor = { workspace = true }
+tokenizers = { workspace = true }
+blake3 = { workspace = true }
+
+[dev-dependencies]
+# The OpenAI tests answer from a local socket.
+tokio = { workspace = true, features = ["net", "io-util"] }
