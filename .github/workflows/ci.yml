@@ -81,16 +81,26 @@ jobs:
 
   model:
     # The local provider on a real model: what a consumer gets by default, and
-    # what the other jobs do not load.
-    name: Real model (Linux ${{ matrix.arch }})
+    # what the other jobs do not load. Not on Intel Macs: nobody ships an ONNX
+    # Runtime 1.25 for them (see the README).
+    name: Real model (${{ matrix.runtime }})
     strategy:
       fail-fast: false
       matrix:
         include:
-          - arch: x64
+          # The names of the ONNX Runtime package.
+          - runtime: linux-x64
             os: ubuntu-latest
-          - arch: arm64
+            library: libonnxruntime.so
+          - runtime: linux-arm64
             os: ubuntu-24.04-arm
+            library: libonnxruntime.so
+          - runtime: osx-arm64
+            os: macos-latest
+            library: libonnxruntime.dylib
+          - runtime: win-x64
+            os: windows-latest
+            library: onnxruntime.dll
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     env:
@@ -117,24 +127,34 @@ jobs:
 
       # Checked whether they were downloaded or came from the cache.
       - name: The model and ONNX Runtime
+        shell: bash
         env:
-          ARCH: ${{ matrix.arch }}
+          RUNTIME: ${{ matrix.runtime }}
+          LIBRARY: ${{ matrix.library }}
         run: |
           set -euo pipefail
-          mkdir -p ~/model ~/ort
-          [ -f ~/model/model.onnx ] || curl -fsSL --retry 3 -o ~/model/model.onnx "$MODEL_URL/onnx/model.onnx"
-          [ -f ~/model/tokenizer.json ] || curl -fsSL --retry 3 -o ~/model/tokenizer.json "$MODEL_URL/tokenizer.json"
-          echo "$MODEL_SHA256  $HOME/model/model.onnx" | sha256sum -c -
-          echo "$TOKENIZER_SHA256  $HOME/model/tokenizer.json" | sha256sum -c -
-          curl -fsSL --retry 3 -o ~/ort.nupkg "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$ORT_VERSION/microsoft.ml.onnxruntime.$ORT_VERSION.nupkg"
-          echo "$ORT_SHA512  $HOME/ort.nupkg" | sha512sum -c -
-          unzip -q -j ~/ort.nupkg "runtimes/linux-$ARCH/native/*" -d ~/ort
-          echo "KUMBUKUMBU_EMBEDDING_MODEL_DIR=$HOME/model" >> "$GITHUB_ENV"
-          echo "ORT_DYLIB_PATH=$HOME/ort/libonnxruntime.so" >> "$GITHUB_ENV"
+          cd ~
+          mkdir -p model ort
+          # macOS has shasum, Git Bash has not.
+          check() { if command -v "sha$1sum" >/dev/null; then "sha$1sum" -c -; else shasum -a "$1" -c -; fi; }
+          [ -f model/model.onnx ] || curl -fsSL --retry 3 -o model/model.onnx "$MODEL_URL/onnx/model.onnx"
+          [ -f model/tokenizer.json ] || curl -fsSL --retry 3 -o model/tokenizer.json "$MODEL_URL/tokenizer.json"
+          echo "$MODEL_SHA256  model/model.onnx" | check 256
+          echo "$TOKENIZER_SHA256  model/tokenizer.json" | check 256
+          curl -fsSL --retry 3 -o ort.nupkg "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$ORT_VERSION/microsoft.ml.onnxruntime.$ORT_VERSION.nupkg"
+          echo "$ORT_SHA512  ort.nupkg" | check 512
+          if command -v unzip >/dev/null; then unzip -q -j ort.nupkg "runtimes/$RUNTIME/native/*" -d ort
+          else 7z e -y -oort ort.nupkg "runtimes/$RUNTIME/native/*" >/dev/null; fi # Windows
+          # Windows programs do not read Git Bash's /c/... paths.
+          home=$(cygpath -m ~ 2>/dev/null || echo ~)
+          test -f "ort/$LIBRARY"
+          echo "KUMBUKUMBU_EMBEDDING_MODEL_DIR=$home/model" >> "$GITHUB_ENV"
+          echo "ORT_DYLIB_PATH=$home/ort/$LIBRARY" >> "$GITHUB_ENV"
 
       # One at a time: one of them measures that inference leaves the async
       # worker free, and would count the others' load.
       - name: Tests on the real model
+        shell: bash
         run: |
           set -euo pipefail
           cargo test --all-features --lib -- --ignored --test-threads=1 | tee ~/out.txt

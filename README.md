@@ -112,12 +112,16 @@ The runtime library has its own trap. Against `libonnxruntime <= 1.23`, `ort`
 **deadlocks** instead of returning an error; the dylib must be **>= 1.25**.
 Point `ort` at a good one with `ORT_DYLIB_PATH=/path/to/libonnxruntime.so`.
 
+**Intel Macs**: Microsoft publishes no such version for them, and neither does
+Homebrew, so the local provider needs an ONNX Runtime built from source there.
+The remote providers work.
+
 Inference runs on tokio's blocking pool, so `embed` must be called inside a
 tokio runtime. `max_seq_length` is the model's sequence length, special tokens
 included: 256 for all-MiniLM-L6-v2, 128 for paraphrase-multilingual-MiniLM-L12-v2.
 
-The tests on a real model are `#[ignore]`d; CI runs them on Linux, on Intel/AMD
-and on ARM. To run them:
+The tests on a real model are `#[ignore]`d; CI runs them on Linux
+(Intel/AMD and ARM), Windows and Apple Silicon. To run them:
 
 ```bash
 KUMBUKUMBU_EMBEDDING_MODEL_DIR=/path/to/model-dir \

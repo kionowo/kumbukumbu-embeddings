@@ -849,7 +849,8 @@ mod tests {
         let ticker = {
             let ticks = Arc::clone(&ticks);
             tokio::spawn(async move {
-                let mut every = tokio::time::interval(std::time::Duration::from_millis(10));
+                // Well above the 15.6 ms at which Windows wakes its timers.
+                let mut every = tokio::time::interval(std::time::Duration::from_millis(50));
                 // A blocked worker must show as missing ticks, not as a burst
                 // of catch-up ticks once it is free again.
                 every.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
@@ -859,7 +860,7 @@ mod tests {
                 }
             })
         };
-        tokio::time::sleep(std::time::Duration::from_millis(30)).await;
+        tokio::time::sleep(std::time::Duration::from_millis(120)).await;
         let before = ticks.load(std::sync::atomic::Ordering::Relaxed);
 
         let texts: Vec<String> = (0..200)
@@ -877,7 +878,8 @@ mod tests {
         ticker.abort();
 
         // At least half the ticks the call's duration allows.
-        let expected = (elapsed.as_millis() / 10) as usize;
+        let expected = (elapsed.as_millis() / 50) as usize;
+        assert!(expected >= 4, "{elapsed:?} is too short to tell");
         assert!(
             during * 2 >= expected,
             "{during} ticks in {elapsed:?}: the worker was blocked"
