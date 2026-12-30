@@ -565,32 +565,27 @@ impl OnnxEmbeddingProvider {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
-    /// Path to the model directory (shared with kumbukumbu-asmis).
-    fn model_dir() -> PathBuf {
-        if let Ok(dir) = std::env::var("KUMBUKUMBU_EMBEDDING_MODEL_DIR") {
-            return PathBuf::from(dir);
-        }
-        // Try several known locations
-        let candidates = [
-            PathBuf::from("/workspace/_KUMBUKUMBU/kumbukumbu-asmis/models/embedding"),
-            PathBuf::from("../../../kumbukumbu-asmis/models/embedding"),
-        ];
-        for p in &candidates {
-            if p.join("model.onnx").exists() && p.join("tokenizer.json").exists() {
-                return p.clone();
-            }
-        }
-        // Fallback — tests will fail with a clear message
-        candidates[0].clone()
+    /// The model the `#[ignore]`d tests run on. They only run when asked for,
+    /// so a missing piece fails them: skipping would report a pass on a model
+    /// nothing loaded.
+    ///
+    /// `ORT_DYLIB_PATH` is required rather than searched for: `ort` deadlocks
+    /// against a libonnxruntime older than 1.25, which a system copy may be.
+    fn real_model() -> OnnxEmbeddingProvider {
+        let dir = std::env::var("KUMBUKUMBU_EMBEDDING_MODEL_DIR")
+            .expect("KUMBUKUMBU_EMBEDDING_MODEL_DIR: a directory with model.onnx, tokenizer.json");
+        std::env::var("ORT_DYLIB_PATH").expect("ORT_DYLIB_PATH: a libonnxruntime, 1.25 or newer");
+        OnnxEmbeddingProvider::new(OnnxEmbeddingConfig {
+            model_dir: PathBuf::from(dir),
+            ..Default::default()
+        })
+        .expect("Failed to load model")
     }
 
-    fn has_ort_runtime() -> bool {
-        // Check if ORT dynamic library is available
-        std::env::var("ORT_DYLIB_PATH").is_ok()
-            || Path::new("/usr/lib/libonnxruntime.so").exists()
-            || Path::new("/usr/local/lib/libonnxruntime.so").exists()
+    /// The similarity of two normalised vectors.
+    fn cosine(a: &[f32], b: &[f32]) -> f32 {
+        a.iter().zip(b).map(|(x, y)| x * y).sum()
     }
 
     #[test]
@@ -620,7 +615,7 @@ mod tests {
     /// Write `bytes` to a uniquely-named scratch file and return its path.
     fn scratch_file(tag: &str, bytes: &[u8]) -> PathBuf {
         let path = std::env::temp_dir().join(format!(
-            "kk-embeddings-fingerprint-{}-{}.bin",
+            "kumbukumbu-embeddings-fingerprint-{}-{}.bin",
             tag,
             std::process::id()
         ));
@@ -738,16 +733,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires ORT runtime library and model files"]
     async fn test_onnx_embed_single() {
-        if !has_ort_runtime() {
-            eprintln!("Skipping: ORT runtime not available");
-            return;
-        }
-
-        let config = OnnxEmbeddingConfig {
-            model_dir: model_dir(),
-            ..Default::default()
-        };
-        let provider = OnnxEmbeddingProvider::new(config).expect("Failed to load model");
+        let provider = real_model();
 
         let texts = vec!["Hello world".to_string()];
         let embeddings = provider.embed(&texts).await.expect("Embedding failed");
@@ -763,20 +749,12 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires ORT runtime library and model files"]
     async fn test_onnx_embed_batch() {
-        if !has_ort_runtime() {
-            return;
-        }
-
-        let config = OnnxEmbeddingConfig {
-            model_dir: model_dir(),
-            ..Default::default()
-        };
-        let provider = OnnxEmbeddingProvider::new(config).expect("Failed to load model");
+        let provider = real_model();
 
         let texts = vec![
             "The cat sat on the mat".to_string(),
-            "Machine learning is fascinating".to_string(),
-            "Rust is a systems programming language".to_string(),
+            "A cat was sitting on a rug".to_string(),
+            "The central bank raised its interest rate again this quarter".to_string(),
         ];
         let embeddings = provider
             .embed(&texts)
@@ -788,8 +766,15 @@ mod tests {
             assert_eq!(emb.len(), DEFAULT_ONNX_EMBEDDING_DIM);
         }
 
-        // Semantically similar texts should have higher cosine similarity
-        // than dissimilar ones (basic sanity check)
+        // A paraphrase is nearer than another subject.
+        let near = cosine(&embeddings[0], &embeddings[1]);
+        let far = cosine(&embeddings[0], &embeddings[2]);
+        assert!(near > far + 0.3, "paraphrase {near}, other subject {far}");
+
+        // The padding a batch adds does not reach the vector.
+        let alone = provider.embed(&texts[..1]).await.expect("embedded alone");
+        let same = cosine(&embeddings[0], &alone[0]);
+        assert!(same > 0.9999, "in a batch and alone: {same}");
     }
 
     /// A tokenizer with `[CLS] … [SEP]` around every text, as a BERT-family
@@ -858,17 +843,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread", worker_threads = 1)]
     #[ignore = "requires ORT runtime library and model files"]
     async fn inference_leaves_the_async_worker_free() {
-        // Unguarded, `Session::builder()` deadlocks against an old dylib.
-        if !has_ort_runtime() {
-            return;
-        }
-        let provider = Arc::new(
-            OnnxEmbeddingProvider::new(OnnxEmbeddingConfig {
-                model_dir: model_dir(),
-                ..Default::default()
-            })
-            .expect("Failed to load model"),
-        );
+        let provider = Arc::new(real_model());
 
         let ticks = Arc::new(std::sync::atomic::AtomicUsize::new(0));
         let ticker = {
@@ -912,15 +887,7 @@ mod tests {
     #[tokio::test]
     #[ignore = "requires ORT runtime library and model files"]
     async fn test_onnx_embed_empty() {
-        if !has_ort_runtime() {
-            return;
-        }
-
-        let config = OnnxEmbeddingConfig {
-            model_dir: model_dir(),
-            ..Default::default()
-        };
-        let provider = OnnxEmbeddingProvider::new(config).expect("Failed to load model");
+        let provider = real_model();
 
         let texts: Vec<String> = vec![];
         let embeddings = provider.embed(&texts).await.expect("Empty embed failed");

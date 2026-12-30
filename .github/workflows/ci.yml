@@ -53,13 +53,13 @@ jobs:
         run: cargo clippy --all-targets --all-features -- -D warnings
 
   test:
-    # Every platform a consumer builds on: Linux, macOS on Apple Silicon and
-    # on Intel, Windows.
+    # Every platform a consumer builds on: Linux on Intel/AMD and on ARM, macOS
+    # on Apple Silicon and on Intel, Windows.
     name: Tests (${{ matrix.os }})
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-latest, macos-15-intel, windows-latest]
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest, macos-15-intel, windows-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
     steps:
@@ -71,20 +71,75 @@ jobs:
         with:
           workspaces: rust
 
-      # The ONNX tests that need a model file and a loaded ONNX Runtime are
-      # `#[ignore]`d, and skip themselves besides when either is missing
-      # (`has_ort_runtime`). Deliberate: `ort` with `load-dynamic` DEADLOCKS
-      # against a libonnxruntime older than 1.25 instead of returning an
-      # error, so a runner that half had one would hang this job rather than
-      # fail it. Everything else — mean-pooling, L2 normalisation, the model
-      # fingerprint, the remote client against a local socket, the cache and
-      # retry wrappers, the selection — runs here.
+      # Without the tests that need a real model, `#[ignore]`d: the next job.
       - name: Tests
         run: cargo test --all-features
 
       # Includes the README, whose examples are compiled as doctests.
       - name: Doc tests
         run: cargo test --doc
+
+  model:
+    # The local provider on a real model: what a consumer gets by default, and
+    # what the other jobs do not load.
+    name: Real model (Linux ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            os: ubuntu-latest
+          - arch: arm64
+            os: ubuntu-24.04-arm
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    env:
+      # `ort` deadlocks against an ONNX Runtime older than 1.25.
+      ORT_VERSION: 1.25.0
+      ORT_SHA512: 15b4963111e4095e99f4556e55b9b4b2a22aa494c42d0ece510376af8365c07013b42b5a2bdc792ced3071877d2c2adb12a65efb9fbf7c2cbd2e0550a933cb20
+      # paraphrase-multilingual-MiniLM-L12-v2, at one revision.
+      MODEL_URL: https://huggingface.co/sentence-transformers/paraphrase-multilingual-MiniLM-L12-v2/resolve/e8f8c211226b894fcb81acc59f3b34ba3efd5f42
+      MODEL_SHA256: 10f7a088420252b26caf819236ca2c9d2987afd0fc06fec7553b542a5655a05a
+      TOKENIZER_SHA256: 2c3387be76557bd40970cec13153b3bbf80407865484b209e655e5e4729076b8
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: dtolnay/rust-toolchain@6bed0761d98439e5a578e2877258200ad565ba87 # stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rust
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/model
+          key: model-${{ env.MODEL_SHA256 }}
+
+      # Checked whether they were downloaded or came from the cache.
+      - name: The model and ONNX Runtime
+        env:
+          ARCH: ${{ matrix.arch }}
+        run: |
+          set -euo pipefail
+          mkdir -p ~/model ~/ort
+          [ -f ~/model/model.onnx ] || curl -fsSL --retry 3 -o ~/model/model.onnx "$MODEL_URL/onnx/model.onnx"
+          [ -f ~/model/tokenizer.json ] || curl -fsSL --retry 3 -o ~/model/tokenizer.json "$MODEL_URL/tokenizer.json"
+          echo "$MODEL_SHA256  $HOME/model/model.onnx" | sha256sum -c -
+          echo "$TOKENIZER_SHA256  $HOME/model/tokenizer.json" | sha256sum -c -
+          curl -fsSL --retry 3 -o ~/ort.nupkg "https://api.nuget.org/v3-flatcontainer/microsoft.ml.onnxruntime/$ORT_VERSION/microsoft.ml.onnxruntime.$ORT_VERSION.nupkg"
+          echo "$ORT_SHA512  $HOME/ort.nupkg" | sha512sum -c -
+          unzip -q -j ~/ort.nupkg "runtimes/linux-$ARCH/native/*" -d ~/ort
+          echo "KUMBUKUMBU_EMBEDDING_MODEL_DIR=$HOME/model" >> "$GITHUB_ENV"
+          echo "ORT_DYLIB_PATH=$HOME/ort/libonnxruntime.so" >> "$GITHUB_ENV"
+
+      # One at a time: one of them measures that inference leaves the async
+      # worker free, and would count the others' load.
+      - name: Tests on the real model
+        run: |
+          set -euo pipefail
+          cargo test --all-features --lib -- --ignored --test-threads=1 | tee ~/out.txt
+          # A filter that matches nothing passes too.
+          grep -qE "^test result: ok\. [1-9][0-9]* passed" ~/out.txt
 
   msrv:
     # `rust-version` in Cargo.toml is a promise to consumers. Checked against

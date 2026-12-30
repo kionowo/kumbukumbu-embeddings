@@ -116,10 +116,11 @@ Inference runs on tokio's blocking pool, so `embed` must be called inside a
 tokio runtime. `max_seq_length` is the model's sequence length, special tokens
 included: 256 for all-MiniLM-L6-v2, 128 for paraphrase-multilingual-MiniLM-L12-v2.
 
-The model tests are `#[ignore]`d. To run them:
+The tests on a real model are `#[ignore]`d; CI runs them on Linux, on Intel/AMD
+and on ARM. To run them:
 
 ```bash
 KUMBUKUMBU_EMBEDDING_MODEL_DIR=/path/to/model-dir \
 ORT_DYLIB_PATH=/path/to/libonnxruntime.so \
-  cargo test --all-features -- --ignored
+  cargo test --all-features --lib -- --ignored --test-threads=1
 ```
