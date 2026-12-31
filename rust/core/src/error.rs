@@ -2,9 +2,8 @@
 //!
 //! Two variants, because a retry policy has to tell them apart: a failure the
 //! same request may not meet again (a network blip, a 5xx, a timeout), and one
-//! it will (a wrong key, a wrong model, a wrong `dims`). Consumers (kumbukumbu-asmis,
-//! kumbukumbu-rag) convert this into their own error enums with a `From` impl on their
-//! side, keeping this crate free of their vocabularies.
+//! it will (a wrong key, a wrong model, a wrong `dims`). Consumers
+//! convert this into their own error enums with a `From` impl on their side, keeping this crate free of their vocabularies.
 
 /// Errors raised while producing embeddings.
 ///

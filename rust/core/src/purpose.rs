@@ -35,8 +35,8 @@ use crate::{Error, Result};
 
 /// What a text is for, where the model treats the two differently.
 ///
-/// `#[non_exhaustive]` because a third kind is plausible — kumbukumbu-asmis already
-/// embeds classification poles, which are neither.
+/// `#[non_exhaustive]` because a third kind is plausible: a label
+/// texts are classified against is neither.
 #[non_exhaustive]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Purpose {

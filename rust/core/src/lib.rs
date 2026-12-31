@@ -1,9 +1,4 @@
-//! Shared embedding layer for the Kumbukumbu products.
-//!
-//! One pluggable [`EmbeddingProvider`] trait with the backends both
-//! kumbukumbu-asmis (memory) and kumbukumbu-rag (retrieval) need, so the ONNX/BERT pipeline,
-//! the OpenAI client and the cache live in ONE place instead of being
-//! reimplemented on each side:
+//! Embedding providers behind one [`EmbeddingProvider`] trait:
 //!
 //! - [`OpenAIEmbeddingProvider`] — OpenAI-compatible embeddings API
 //! - [`OnnxEmbeddingProvider`] — local ONNX Runtime models (BERT + mean-pool)
@@ -12,13 +7,11 @@
 //! [`Provider`] names the services that speak the OpenAI shape — Mistral,
 //! Voyage, Ollama, LM Studio, vLLM, text-embeddings-inference — so choosing
 //! one is a name in a configuration file rather than a new provider here.
-//! [`Selection`] reads that name and builds the provider, the one place the
-//! engines' `*_EMBEDDING_PROVIDER` is interpreted.
+//! [`Selection`] reads that name and builds the provider, so an
+//! application has one place where its `*_EMBEDDING_PROVIDER` is interpreted.
 //!
-//! The trait is the union of what the two callers used: kumbukumbu-rag's batch
-//! [`EmbeddingProvider::embed`] plus a default single-text
-//! [`EmbeddingProvider::embed_one`] (kumbukumbu-asmis's old `create_embedding`), so
-//! neither loses an API.
+//! The trait embeds a batch ([`EmbeddingProvider::embed`]) or a single text
+//! ([`EmbeddingProvider::embed_one`]).
 
 // The README's examples are doctests, so the first code a reader copies
 // compiles. The repository's file, not the package's copy: on a Windows
@@ -106,7 +99,7 @@ pub trait EmbeddingProvider: Send + Sync {
     fn name(&self) -> &str;
 
     /// Embed a single text. Default implementation calls [`Self::embed`] with a
-    /// one-element batch — the old kumbukumbu-asmis `create_embedding`, preserved so
+    /// one-element batch, so
     /// single-text callers need no batching boilerplate. Providers with a
     /// cheaper single path may override it.
     async fn embed_one(&self, text: &str) -> Result<Vec<f32>> {

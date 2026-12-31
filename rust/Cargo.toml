@@ -5,13 +5,6 @@ members = ["core"]
 [workspace.package]
 edition = "2021"
 authors = ["Kionowo <support@kumbukumbu.dev>"]
-# Apache-2.0, because kumbukumbu-asmis and kumbukumbu-rag both build this crate
-# into packages they ship under Apache-2.0. It was declared Proprietary for a
-# while, which was a licence conflict rather than a paperwork gap: a
-# proprietary dependency cannot be built into a package distributed as
-# Apache-2.0.
-#
-# This file goes to crates.io, so it is read by strangers.
 license = "Apache-2.0"
 repository = "https://github.com/kionowo/kumbukumbu-embeddings"
 homepage = "https://github.com/kionowo/kumbukumbu-embeddings"
@@ -28,22 +21,14 @@ thiserror = "2.0"
 reqwest = { version = "0.13", default-features = true, features = ["json"] }
 # ONNX Runtime. A RANGE, and an upper bound that is not optional.
 #
-# `"2.0.0-rc.11"` was not the pin the old comment here claimed: cargo reads it
-# as `^2.0.0-rc.11`, which matches every later rc. With no Cargo.lock
-# committed — a library is resolved by whoever consumes it — a fresh resolve
-# took rc.15, and the crate does not compile against it: `Session::builder()`
-# gained a required argument. Published as it was, `cargo add
-# kumbukumbu-embeddings` would have handed every consumer a crate that does
-# not build.
+# `^2.0.0-rc.11` would match every later rc, and with no Cargo.lock committed a
+# fresh resolve takes the newest.
 #
 # The bound is measured, not guessed. rc.11 and rc.12 compile and load
 # libonnxruntime 1.25. rc.13 compiles but refuses 1.25 at load ("BadVersion":
 # its default features ask for a newer ONNX Runtime API) — found by running the
 # model tests against a fresh resolve, which picked rc.13. rc.14 and rc.15 do
-# not compile: `Session::builder()` gained a required argument. The range keeps
-# both of our own consumers satisfiable — kumbukumbu-asmis locks rc.11,
-# kumbukumbu-rag rc.12 — which an `=` pin would not.
-#
+# not compile: `Session::builder()` gained a required argument.
 ort = { version = ">=2.0.0-rc.11, <2.0.0-rc.13", features = ["load-dynamic"] }
 # 1.x: the 0.x line carried `paste` (RUSTSEC-2024-0436, unmaintained) and, with
 # its default features, `number_prefix` (RUSTSEC-2025-0119). 1.x brings one of

@@ -1,10 +1,7 @@
 //! Choose the embedding backend from configuration.
 //!
-//! Both engines used to read their own variables and assemble their own
-//! provider: kumbukumbu-asmis knew OpenAI and local, kumbukumbu-rag knew local only. The
-//! choice is read here once, from one set of names under the engine's prefix,
-//! and every engine gets the same backends — local ONNX by default, or any
-//! service [`Provider`] names.
+//! The choice is read here once, from one set of names under the application's
+//! prefix: local ONNX by default, or any service [`Provider`] names.
 //!
 //! Under a prefix `P` (e.g. `KUMBUKUMBU_RAG_EMBEDDING`):
 //!

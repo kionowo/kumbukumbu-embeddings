@@ -1,6 +1,6 @@
 [package]
 name = "kumbukumbu-embeddings"
-version = "0.1.0"
+version = "0.1.1"
 description = "Embedding providers behind one trait: local ONNX models, OpenAI-compatible services and Google Gemini, with caching, retry and rate limiting"
 edition.workspace = true
 license.workspace = true

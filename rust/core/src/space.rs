@@ -10,18 +10,12 @@
 //! The dimension check does not catch this. Two models of the same size are
 //! the swap this exists for.
 //!
-//! WHY THIS IS HERE and not in each product. kumbukumbu-asmis had the whole mechanism,
-//! and well: adopt on first sight, accept a match, re-baseline only when asked,
-//! refuse otherwise. kumbukumbu-rag had none. Copying four branches into a second
-//! product is how the two drift — and the subtle branch is the first one, where
-//! adopting beats refusing because a deployment predating the guard has
-//! vectors already indexed and no recorded recipe to compare.
+//! A space with no record is adopted rather than refused: a deployment older
+//! than this check has vectors already indexed and nothing to compare.
 //!
-//! So the DECISION lives here, once, beside the thing that produces the
-//! identity it decides on. Storage does not: kumbukumbu-asmis keeps its record in a
-//! Postgres table keyed by tenant, app and space, kumbukumbu-rag in its Qdrant
-//! collection. Each reads its own record, calls [`decide`], and turns the
-//! verdict into its own write and its own error.
+//! Only the DECISION lives here, beside the thing that produces the identity it
+//! decides on. The application stores the record where it likes, reads it, calls
+//! [`decide`], and turns the verdict into its own write and its own error.
 //!
 //! [`EmbeddingProvider::name`]: crate::EmbeddingProvider::name
 
@@ -69,7 +63,7 @@ pub struct SpaceMismatch {
 }
 
 impl SpaceMismatch {
-    /// A sentence a caller can put in its own error, so the two products say
+    /// A sentence a caller can put in its own error, so every one says
     /// the same thing about the same situation.
     pub fn explain(&self) -> String {
         format!(

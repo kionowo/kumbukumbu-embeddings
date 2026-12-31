@@ -4,10 +4,7 @@
 #
 # A version, not `stable`, because the gate runs clippy with `-D warnings`:
 # every Rust release adds lints, so a floating channel hands the colour of the
-# build to somebody else's release schedule. That is not a worry, it happened
-# to both consumers of this crate — a newer clippy began objecting to the
-# `#[must_use]` that `async_trait`'s macro expands to, fifty-five times in one
-# of them, on code nobody had touched.
+# build to somebody else's release schedule.
 #
 # Raise it deliberately: bump the version, run
 # `cargo clippy --all-targets --all-features -- -D warnings`, fix what the new

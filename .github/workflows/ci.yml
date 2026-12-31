@@ -1,16 +1,5 @@
 name: CI
 
-# This crate had seventeen tests and no workflow of any kind, so not one of
-# them had ever run. Its formatting had drifted far enough to fail a
-# NEIGHBOUR's build, and that is how anyone found out — `cargo fmt --all` in
-# kumbukumbu-rag reaches path dependencies, so that repository was reporting
-# this one's formatting as its own failure.
-#
-# Two products build against this crate, so a defect here is a defect there.
-#
-# `push` as well as a manual run: the whole run is a couple of minutes,
-# commits here are rare, and a gate nothing triggers is the state this file
-# exists to end.
 on:
   push:
     branches: [main]

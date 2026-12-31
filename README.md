@@ -1,10 +1,7 @@
 # kumbukumbu-embeddings
 
 Embedding providers behind one trait. Local ONNX models, OpenAI-compatible
-services and Google Gemini, with caching, retry and rate limiting. It is the
-embedding layer of [kumbukumbu-asmis](https://github.com/kionowo/kumbukumbu-asmis)
-(memory) and [kumbukumbu-rag](https://github.com/kionowo/kumbukumbu-rag)
-(retrieval), which both build on it.
+services and Google Gemini, with caching, retry and rate limiting. [kumbukumbu-rag](https://github.com/kionowo/kumbukumbu-rag) builds on it.
 
 ```rust
 use kumbukumbu_embeddings::{Backend, EmbeddingProvider, Provider, Selection};
@@ -34,15 +31,14 @@ It needs Rust 1.90 or newer. For a revision that is not released, take it from
 the repository:
 
 ```toml
-kumbukumbu-embeddings = { git = "https://github.com/kionowo/kumbukumbu-embeddings", rev = "<commit>", version = "0.1.0" }
+kumbukumbu-embeddings = { git = "https://github.com/kionowo/kumbukumbu-embeddings", rev = "<commit>", version = "0.1.1" }
 ```
 
 ## Choosing a backend
 
 `Selection` reads the choice from the environment under a prefix `P` of your
-choosing and builds the provider. kumbukumbu-asmis reads it under
-`KUMBUKUMBU_ASMIS_EMBEDDING`, kumbukumbu-rag under `KUMBUKUMBU_RAG_EMBEDDING`;
-both accept the same names.
+choosing and builds the provider. kumbukumbu-rag reads it under
+`KUMBUKUMBU_RAG_EMBEDDING`.
 
 | `P_PROVIDER` | Protocol | Default model | Dimensions | Key |
 |---|---|---|---|---|
