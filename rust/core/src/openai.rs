@@ -260,7 +260,12 @@ impl OpenAIEmbeddingProvider {
             config.dims
         );
         Self {
-            client: reqwest::Client::new(),
+            // A redirect is not followed: reqwest would repeat Gemini's
+            // `x-goog-api-key`, and the texts, to whatever host it names.
+            client: reqwest::Client::builder()
+                .redirect(reqwest::redirect::Policy::none())
+                .build()
+                .expect("the TLS backend starts"),
             config,
             name,
         }
@@ -374,6 +379,14 @@ impl OpenAIEmbeddingProvider {
             })?;
 
         let status = resp.status();
+        if status.is_redirection() {
+            let to = resp.headers().get(reqwest::header::LOCATION);
+            let to = to.and_then(|to| to.to_str().ok()).unwrap_or("elsewhere");
+            return Err(Error::Permanent(format!(
+                "{} redirects to {to}: use that address as the base URL",
+                self.name
+            )));
+        }
         if !status.is_success() {
             let body = resp.text().await.unwrap_or_default();
             let message = format!(
@@ -743,6 +756,39 @@ mod tests {
             let err = provider.embed(&texts(1)).await.unwrap_err();
             assert_eq!(err.is_permanent(), permanent, "status {status}: {err}");
         }
+    }
+
+    #[tokio::test]
+    async fn a_redirect_does_not_carry_the_key_away() {
+        let (elsewhere, reached, _) = serve(3072, |_| 200).await;
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        let to = elsewhere.clone();
+        tokio::spawn(async move {
+            loop {
+                let (mut sock, _) = listener.accept().await.unwrap();
+                let _ = sock.read(&mut [0u8; 4096]).await;
+                let answer = format!(
+                    "HTTP/1.1 307 Temporary Redirect\r\nlocation: {to}\r\n\
+                     content-length: 0\r\nconnection: close\r\n\r\n"
+                );
+                let _ = sock.write_all(answer.as_bytes()).await;
+            }
+        });
+        let mut config = OpenAIEmbeddingConfig::for_provider_model(
+            Provider::Google,
+            "gemini-embedding-001",
+            "k",
+        )
+        .unwrap();
+        config.base_url = url;
+        let refused = OpenAIEmbeddingProvider::new(config)
+            .embed(&texts(1))
+            .await
+            .unwrap_err();
+        assert_eq!(reached.load(Ordering::SeqCst), 0);
+        assert!(refused.is_permanent(), "{refused}");
+        assert!(refused.to_string().contains(&elsewhere), "{refused}");
     }
 
     fn quick_retry() -> RetryConfig {
