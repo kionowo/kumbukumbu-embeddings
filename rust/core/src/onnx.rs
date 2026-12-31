@@ -548,7 +548,7 @@ impl OnnxEmbeddingProvider {
         // Process in batches to limit memory usage
         let mut all_embeddings = Vec::with_capacity(texts.len());
 
-        for chunk in texts.chunks(self.inner.config.batch_size) {
+        for chunk in texts.chunks(self.inner.config.batch_size.max(1)) {
             let inner = Arc::clone(&self.inner);
             let batch_texts: Vec<String> = chunk.to_vec();
             // CPU-bound: on the blocking pool, never on an async worker.

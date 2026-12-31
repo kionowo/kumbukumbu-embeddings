@@ -77,7 +77,10 @@ impl fmt::Debug for Selection {
             .field("backend", &self.backend)
             .field("model", &self.model)
             .field("api_key", &self.api_key.as_ref().map(|_| "<redacted>"))
-            .field("base_url", &self.base_url)
+            .field(
+                "base_url",
+                &self.base_url.as_deref().map(crate::openai::without_login),
+            )
             .field("dims", &self.dims)
             .field("plain_http_hosts", &self.plain_http_hosts)
             .field("local", &self.local)

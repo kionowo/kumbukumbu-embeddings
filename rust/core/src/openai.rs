@@ -56,10 +56,22 @@ pub struct OpenAIEmbeddingConfig {
     pub protocol: Protocol,
 }
 
+/// `url` without the `user:password@` it may hold.
+pub(crate) fn without_login(url: &str) -> std::borrow::Cow<'_, str> {
+    let start = url.find("://").map_or(0, |at| at + 3);
+    let end = url[start..]
+        .find(['/', '?', '#'])
+        .map_or(url.len(), |at| start + at);
+    match url[start..end].rfind('@') {
+        Some(at) => format!("{}{}", &url[..start], &url[start + at + 1..]).into(),
+        None => url.into(),
+    }
+}
+
 impl fmt::Debug for OpenAIEmbeddingConfig {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("OpenAIEmbeddingConfig")
-            .field("base_url", &self.base_url)
+            .field("base_url", &without_login(&self.base_url))
             .field("model", &self.model)
             .field("api_key", &"<redacted>")
             .field("dims", &self.dims)
@@ -169,7 +181,7 @@ impl OpenAIEmbeddingConfig {
         let url = reqwest::Url::parse(&self.base_url).map_err(|e| {
             Error::Permanent(format!(
                 "OpenAI base URL {:?} is not a URL: {e}",
-                self.base_url
+                without_login(&self.base_url)
             ))
         })?;
         match url.scheme() {
@@ -250,12 +262,12 @@ impl fmt::Debug for OpenAIEmbeddingProvider {
 impl OpenAIEmbeddingProvider {
     pub fn new(config: OpenAIEmbeddingConfig) -> Self {
         // The base URL is in there because it is what distinguishes one
-        // service from another serving the same model name. It carries no
-        // credential — the key travels in a header — so a name that reaches a
-        // log reveals nothing the operator did not already publish.
+        // service from another serving the same model name. Without the login
+        // it may hold (`https://user:password@proxy`): a name reaches the logs,
+        // and the record kept of a vector space.
         let name = format!(
             "remote:{}/{}@{}",
-            config.base_url.trim_end_matches('/'),
+            without_login(&config.base_url).trim_end_matches('/'),
             config.model,
             config.dims
         );
@@ -339,12 +351,15 @@ impl OpenAIEmbeddingProvider {
             Error::EmbeddingError(format!("Invalid embeddings payload: {e}"))
         };
         Ok(match self.config.protocol {
-            Protocol::OpenAI => serde_json::from_value::<OpenAIEmbeddingResponse>(value)
-                .map_err(invalid)?
-                .data
-                .into_iter()
-                .map(|d| d.embedding)
-                .collect(),
+            Protocol::OpenAI => {
+                let mut data = serde_json::from_value::<OpenAIEmbeddingResponse>(value)
+                    .map_err(invalid)?
+                    .data;
+                // Each vector names its input. A server that answers them in
+                // another order would otherwise give one text another's vector.
+                data.sort_by_key(|d| d.index);
+                data.into_iter().map(|d| d.embedding).collect()
+            }
             Protocol::Gemini => serde_json::from_value::<GeminiBatchResponse>(value)
                 .map_err(invalid)?
                 .embeddings
@@ -434,7 +449,7 @@ impl OpenAIEmbeddingProvider {
         }
         let clean: Vec<String> = texts.iter().map(|t| self.truncate(t)).collect();
         let mut out = Vec::with_capacity(clean.len());
-        for chunk in clean.chunks(self.config.batch_size) {
+        for chunk in clean.chunks(self.config.batch_size.max(1)) {
             out.extend(self.embed_chunk(chunk, purpose).await?);
         }
         Ok(out)
@@ -454,6 +469,9 @@ struct OpenAIEmbeddingResponse {
 
 #[derive(Debug, Deserialize)]
 struct OpenAIEmbeddingData {
+    /// The input it is the vector of. A server that leaves it out keeps the order.
+    #[serde(default)]
+    index: usize,
     embedding: Vec<f32>,
 }
 
@@ -755,6 +773,33 @@ mod tests {
                 OpenAIEmbeddingProvider::new(OpenAIEmbeddingConfig::new(url, "m", "k", 3));
             let err = provider.embed(&texts(1)).await.unwrap_err();
             assert_eq!(err.is_permanent(), permanent, "status {status}: {err}");
+        }
+    }
+
+    #[test]
+    fn a_vector_goes_to_the_text_it_was_made_of() {
+        let provider =
+            OpenAIEmbeddingProvider::new(OpenAIEmbeddingConfig::new("https://x", "m", "k", 1));
+        let item = |index: usize, v: f32| serde_json::json!({"index": index, "embedding": [v]});
+        let answer = serde_json::json!({"data": [item(2, 2.0), item(0, 0.0), item(1, 1.0)]});
+        assert_eq!(
+            provider.vectors(answer).unwrap(),
+            [vec![0.0], vec![1.0], vec![2.0]]
+        );
+        // Without an index, in the order given.
+        let answer = serde_json::json!({"data": [{"embedding": [5.0]}, {"embedding": [4.0]}]});
+        assert_eq!(provider.vectors(answer).unwrap(), [vec![5.0], vec![4.0]]);
+    }
+
+    #[test]
+    fn a_login_in_the_url_is_in_no_name_and_no_log() {
+        let config =
+            OpenAIEmbeddingConfig::new("https://user:p%40ss@proxy.example/v?a=@b", "m", "k", 1);
+        assert!(!format!("{config:?}").contains("p%40ss"));
+        let provider = OpenAIEmbeddingProvider::new(config);
+        assert_eq!(provider.name(), "remote:https://proxy.example/v?a=@b/m@1");
+        for plain in ["https://api.openai.com", "http://h/a@b", "not a url", ""] {
+            assert_eq!(without_login(plain), plain);
         }
     }
 
